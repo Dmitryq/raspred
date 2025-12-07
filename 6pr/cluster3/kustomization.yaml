@@ -1,0 +1,39 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - elasticsearch.yaml
+  - kibana.yaml
+  - logstash.yaml
+  - filebeat.yaml
+
+configMapGenerator:
+  - name: filebeat-conf
+    files:
+      - configs/filebeat.yml
+  - name: logstash-conf
+    files:
+      - configs/logstash.conf
+
+
+secretGenerator:
+  - name: es-cert
+    files:
+    - secrets/tls.crt
+    - secrets/tls.key
+  - name: kibana-es-token
+    files:
+      - ELASTICSEARCH_SERVICEACCOUNTTOKEN=secrets/kibana-token
+  - name: logstash-api-key
+    files:
+      - LOGSTASH_API_KEY=secrets/logstash-api-key
+  - name: kibana-keys
+    files:
+      - XPACK_SECURITY_ENCRYPTIONKEY=secrets/kibana-security-key
+      - XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY=secrets/kibana-eso-key
+      - XPACK_REPORTING_ENCRYPTIONKEY=secrets/kibana-reporting-key
+
+      
+generatorOptions:
+  disableNameSuffixHash: true
+

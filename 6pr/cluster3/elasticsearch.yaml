@@ -1,0 +1,98 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: elastic-stateful-set
+spec:
+  selector:
+    matchLabels:
+      app: elastic
+  serviceName: elastic
+  replicas: 1
+  template:
+    metadata:
+      labels:
+        app: elastic
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: "OnRootMismatch"
+      nodeName: cluster3
+      volumes:
+      - name: elastic-cert  
+        secret:
+          secretName: es-cert
+      - name: elastic-config
+        configMap:
+          name: elastic-config
+      containers:
+      - name: elastic-container
+        image: elasticsearch:9.2.1
+        ports:
+        - containerPort: 9200
+          name: rest
+        - containerPort: 9300
+          name: transport
+        resources:
+          requests:
+            memory: "3Gi"
+          limits:
+            memory: "3Gi"
+        env:
+        - name: ES_JAVA_OPTS
+          value: "-Xms1g -Xmx1g"
+        - name: ELASTIC_PASSWORD
+          value: "es_password"
+        volumeMounts:
+        - name: data
+          mountPath: /usr/share/elasticsearch/data
+        - name: elastic-config
+          mountPath: /usr/share/elasticsearch/config/elasticsearch.yml
+          subPath: elasticsearch.yml
+        - name: elastic-cert
+          mountPath: /usr/share/elasticsearch/config/certs
+          readOnly: true
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes: [ "ReadWriteOnce" ]
+      resources:
+        requests:
+          storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: elastic
+spec:
+  type: NodePort
+  selector:
+    app: elastic
+  ports:
+  - name: rest-svc
+    protocol: TCP
+    port: 9200
+    targetPort: rest
+    nodePort: 30301
+  - name: transport-svc
+    protocol: TCP
+    port: 9300
+    targetPort: transport
+    nodePort: 30302
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: elastic-config
+data:
+  elasticsearch.yml: |
+    network.host:                                    0.0.0.0
+    discovery.type:                                  single-node
+    xpack.security.http.ssl.verification_mode:       certificate
+    xpack.security.enabled:                          true
+    xpack.security.http.ssl.enabled:                 true
+    xpack.security.http.ssl.certificate:             /usr/share/elasticsearch/config/certs/tls.crt
+    xpack.security.http.ssl.key:                     /usr/share/elasticsearch/config/certs/tls.key
+    xpack.security.http.ssl.certificate_authorities: /usr/share/elasticsearch/config/certs/tls.crt

@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mongo-producer
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mongo-producer
+  template:
+    metadata:
+      labels:
+        app: mongo-producer
+    spec:
+      containers:
+        - name: producer
+          image: python:3.12-slim
+          command: ["sh", "-lc"]
+          args:
+            - |
+              pip install --no-cache-dir pymongo requests >/dev/null
+              python /app/mongo-producer.py
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "500m"
+            limits:
+              memory: "256Mi"
+              cpu: "500m"
+          env:
+            - name: INTERVAL_SECONDS
+              value: "60"
+            - name: LOGSTASH_URL
+              value: "http://172.17.0.5:30380"
+
+            - name: MONGO1_URI
+              value: "mongodb://root:rootpass@mongo-1-svc:27017/admin?replicaSet=rs0"
+            - name: MONGO1_DB
+              value: "db1"
+            - name: MONGO1_COLLECTION
+              value: "data"
+
+            - name: MONGO2_URI
+              value: "mongodb://root:rootpass@mongo-2-svc:27017/admin"
+            - name: MONGO2_DB
+              value: "db2"
+            - name: MONGO2_COLLECTION
+              value: "data"
+
+          volumeMounts:
+            - name: producer-script
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: producer-script
+          configMap:
+            name: mongo-producer
+            defaultMode: 0444

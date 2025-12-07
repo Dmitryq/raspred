@@ -1,0 +1,351 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: psql-1
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: psql-1
+  template:
+    metadata:
+      labels:
+        app: psql-1
+    spec:
+      containers:
+        - name: psql
+          image: postgres:16
+          ports:
+            - containerPort: 5432
+          resources:
+            requests:
+              memory: "500m"
+              cpu: "500m"
+            limits:
+              memory: "500m"
+              cpu: "500m"
+          env:
+            - name: POSTGRES_DB
+              value: psql1
+            - name: POSTGRES_USER
+              value: psql1
+            - name: POSTGRES_PASSWORD
+              value: psql1
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          lifecycle:
+            postStart:
+              exec:
+                command:
+                  - bash
+                  - -lc
+                  - |
+                    set -e
+                    until pg_isready -h 127.0.0.1 -p 5432 -U "$POSTGRES_USER" >/dev/null 2>&1; do
+                      sleep 1
+                    done
+                    export PGPASSWORD="$POSTGRES_PASSWORD"
+                    psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" <<'SQL'
+                    CREATE TABLE IF NOT EXISTS hosts(
+                      hostname TEXT PRIMARY KEY,
+                      created_at TIMESTAMP DEFAULT now()
+                    );
+                    INSERT INTO hosts(hostname, created_at) 
+                      VALUES (pg_read_file('/etc/hostname')::text, now())
+                    ON CONFLICT DO NOTHING;
+                    SQL
+                    
+
+                    psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" <<'SQL'
+                    CREATE TABLE IF NOT EXISTS randon (
+                      id         BIGSERIAL PRIMARY KEY,
+                      val_int    INT                 NOT NULL,
+                      val_float  NUMERIC(10,4)       NOT NULL,
+                      tag        TEXT                NOT NULL,
+                      created_at TIMESTAMPTZ         NOT NULL DEFAULT now()
+                    );
+
+                    INSERT INTO randon (val_int, val_float, tag)
+                    VALUES (
+                      (random()*10000)::int,
+                      round((random()*100)::numeric, 4),
+                      substr(md5(random()::text), 1, 12)
+                    );
+                    SQL
+
+                    psql -U "$POSTGRES_USER" -d postgres <<'SQL'
+                    DO $$
+                    BEGIN
+                      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='psql2') THEN
+                        CREATE ROLE psql2 LOGIN PASSWORD 'psql2';
+                      END IF;
+                    END$$;
+                    SQL
+
+                    psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" <<'SQL'
+                    GRANT CONNECT ON DATABASE psql1 TO psql2;
+                    GRANT USAGE ON SCHEMA public TO psql2;
+                    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO psql2;
+                    GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO psql2;
+                    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO psql2;
+                    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO psql2;
+                    SQL
+
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: psql-1-pvc
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: psql-1-pvc
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: psql-1-svc
+spec:
+  ports:
+    - port: 5432
+      targetPort: 5432
+  selector:
+    app: psql-1
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: psql-2
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: psql-2
+  template:
+    metadata:
+      labels:
+        app: psql-2
+    spec:
+      containers:
+        - name: psql
+          image: postgres:16
+          ports:
+            - containerPort: 5432
+          resources:
+            requests:
+              memory: "500m"
+              cpu: "500m"
+            limits:
+              memory: "500m"
+              cpu: "500m"
+          env:
+            - name: POSTGRES_DB
+              value: psql2
+            - name: POSTGRES_USER
+              value: psql2
+            - name: POSTGRES_PASSWORD
+              value: psql2
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          lifecycle:
+            postStart:
+              exec:
+                command:
+                  - bash
+                  - -lc
+                  - |
+                    set -e
+                    until pg_isready -h 127.0.0.1 -p 5432 -U "$POSTGRES_USER" >/dev/null 2>&1; do
+                      sleep 1
+                    done
+                    export PGPASSWORD="$POSTGRES_PASSWORD"
+                    psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" <<'SQL'
+                    CREATE TABLE IF NOT EXISTS hosts(
+                      hostname TEXT PRIMARY KEY,
+                      created_at TIMESTAMP DEFAULT now()
+                    );
+                    INSERT INTO hosts(hostname, created_at) 
+                      VALUES (pg_read_file('/etc/hostname')::text, now())
+                    ON CONFLICT DO NOTHING;
+                    SQL
+                     
+                    psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" <<'SQL'
+                    CREATE TABLE IF NOT EXISTS randon (
+                      id         BIGSERIAL PRIMARY KEY,
+                      val_int    INT                 NOT NULL,
+                      val_float  NUMERIC(10,4)       NOT NULL,
+                      tag        TEXT                NOT NULL,
+                      created_at TIMESTAMPTZ         NOT NULL DEFAULT now()
+                    );
+
+                    INSERT INTO randon (val_int, val_float, tag)
+                    VALUES (
+                      (random()*10000)::int,
+                      round((random()*100)::numeric, 4),
+                      substr(md5(random()::text), 1, 12)
+                    );
+                    SQL
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: psql-2-pvc
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: psql-2-pvc
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: psql-2-svc
+spec:
+  ports:
+    - port: 5432
+      targetPort: 5432
+  selector:
+    app: psql-2
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: psql-replica
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: psql-replica
+  template:
+    metadata:
+      labels:
+        app: psql-replica
+    spec:
+      containers:
+      - name: psql
+        image: postgres:16
+        ports:
+        - containerPort: 5432
+        resources:
+          requests:
+            memory: "500m"
+            cpu: "500m"
+          limits:
+            memory: "500m"
+            cpu: "500m"
+        env:
+        - name: POSTGRES_DB
+          value: psql2_copy
+        - name: POSTGRES_USER
+          value: psql-replica
+        - name: POSTGRES_PASSWORD
+          value: psql-replica
+        volumeMounts:
+        - name: data
+          mountPath: /var/lib/postgresql/data
+        lifecycle:
+              postStart:
+                exec:
+                  command:
+                    - bash
+                    - -lc
+                    - |
+                      set -e
+                      until pg_isready -h 127.0.0.1 -p 5432 -U "$POSTGRES_USER" >/dev/null 2>&1; do
+                        sleep 1
+                      done
+                      export PGPASSWORD="$POSTGRES_PASSWORD"
+                      psql -U "$POSTGRES_USER" -d postgres <<'SQL'
+                      DO $$
+                      BEGIN
+                        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='psql2') THEN
+                          CREATE ROLE psql2;
+                        END IF;
+                      END$$;
+                      SQL
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: psql-replica-pv
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: psql-replica-pv
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: psql-replica-svc
+spec:
+  selector:
+    app: psql-replica
+  ports:
+  - port: 5432
+    targetPort: 5432
+  type: ClusterIP
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: psql2-to-replica-sync
+spec:
+  schedule: "*/5 * * * *" 
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+          - name: sync
+            image: postgres:16
+            env:
+            - name: SRC_HOST
+              value: psql-2-svc
+            - name: SRC_DB
+              value: psql2
+            - name: SRC_USER
+              value: psql2
+            - name: SRC_PASS
+              value: psql2
+            - name: DST_HOST
+              value: psql-replica-svc
+            - name: DST_DB
+              value: psql2_copy
+            - name: DST_USER
+              value: psql-replica
+            - name: DST_PASS
+              value: psql-replica
+            command:
+            - bash
+            - -lc
+            - |
+              set -euo pipefail
+              until pg_isready -h "$SRC_HOST" -U "$SRC_USER" >/dev/null 2>&1; do sleep 1; done
+              until pg_isready -h "$DST_HOST" -U "$DST_USER" >/dev/null 2>&1; do sleep 1; done
+              export PGPASSWORD="$SRC_PASS"
+              pg_dump -Fc -h "$SRC_HOST" -U "$SRC_USER" "$SRC_DB" > /tmp/dump.dump
+              export PGPASSWORD="$DST_PASS"
+              pg_restore -c -h "$DST_HOST" -U "$DST_USER" -d "$DST_DB" /tmp/dump.dump

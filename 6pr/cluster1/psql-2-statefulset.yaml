@@ -1,0 +1,78 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: psql-2
+spec:
+  serviceName: psql-2-svc
+  replicas: 1
+  selector:
+    matchLabels:
+      app: psql-2
+  template:
+    metadata:
+      labels:
+        app: psql-2
+    spec:
+      nodeName: cluster1-m02
+      containers:
+        - name: psql
+          image: postgres:16
+          ports:
+            - containerPort: 5432
+          resources:
+            requests:
+              memory: "500Mi"
+              cpu: "500m"
+            limits:
+              memory: "500Mi"
+              cpu: "500m"
+          env:
+            - name: POSTGRES_DB
+              value: psql2
+            - name: POSTGRES_USER
+              value: psql2
+            - name: POSTGRES_PASSWORD
+              value: psql2
+          volumeMounts:
+            - name: psql-2-pvc
+              mountPath: /var/lib/postgresql/data
+            - name: psql-scripts
+              mountPath: /scripts
+              readOnly: true
+          lifecycle:
+            postStart:
+              exec:
+                command:
+                  - bash
+                  - -lc
+                  - |
+                    chmod +x /scripts/psql-2-init.sh || true
+                    /scripts/psql-2-init.sh
+      volumes:
+        - name: psql-scripts
+          configMap:
+            name: psql-scripts
+            defaultMode: 0755
+  volumeClaimTemplates:
+    - metadata:
+        name: psql-2-pvc
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: psql-2-svc
+spec:
+  type: NodePort
+  selector:
+    app: psql-2
+  ports:
+    - name: psql-2
+      port: 5432
+      targetPort: 5432
+      nodePort: 30433
+

@@ -1,0 +1,60 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kibana
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kibana
+  template:
+    metadata:
+      labels:
+        app: kibana
+    spec:
+      volumes:
+      - name: elastic-ca  
+        secret:
+          secretName: es-cert
+      containers:
+      - name: kibana
+        image: kibana:9.2.1
+        resources:
+          requests:
+            memory: "1Gi"
+            cpu: "500m"
+          limits:
+            memory: "1Gi"
+            cpu: "1"
+        ports:
+          - containerPort: 5601
+            name: web
+        env: 
+          - name: ELASTICSEARCH_HOSTS
+            value: '["https://elastic:9200"]'
+          - name: ELASTICSEARCH_SSL_CERTIFICATEAUTHORITIES
+            value: "/usr/share/kibana/config/tls.crt"
+          - name: ELASTICSEARCH_USERNAME
+            value: "kibana_system"
+          - name: ELASTICSEARCH_PASSWORD
+            value: "kibana_system"
+        volumeMounts:
+          - name: elastic-ca
+            mountPath: /usr/share/kibana/config/tls.crt
+            subPath: ca.crt
+            readOnly: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kibana
+spec: 
+  type: LoadBalancer
+  selector:
+    app: kibana
+  ports:
+  - name: web-svc
+    protocol: TCP
+    port: 5601
+    targetPort: web
+

@@ -1,0 +1,135 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongo-backup-svc
+  namespace: default
+spec:
+  ports:
+    - port: 27017
+      targetPort: 27017
+  clusterIP: None
+  selector:
+    app: mongo-backup
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mongo-backup
+  namespace: default
+spec:
+  serviceName: mongo-backup-svc
+  replicas: 3
+  selector:
+    matchLabels:
+      app: mongo-backup
+  template:
+    metadata:
+      labels:
+        app: mongo-backup
+    spec:
+      containers:
+      - name: mongo-backup
+        image: mongo:7
+        ports:
+        - containerPort: 27017
+        command: ["mongod"]
+        args: ["--bind_ip_all","--replSet","rs0","--keyFile","/etc/mongo-keyfile/keyfile"]
+        volumeMounts:
+        - name: mongo-storage
+          mountPath: /data/db
+        - name: mongo-keyfile
+          mountPath: /etc/mongo-keyfile
+          readOnly: true
+      volumes:
+      - name: mongo-keyfile
+        secret:
+          secretName: mongo-keyfile
+          defaultMode: 0400
+  volumeClaimTemplates:
+  - metadata:
+      name: mongo-storage
+      labels:
+        app: mongo-backup
+    spec:
+      accessModes: ["ReadWriteOnce"]
+      resources:
+        requests:
+          storage: 1Gi
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: mongo-add-backups
+  namespace: default
+spec:
+  backoffLimit: 8
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+      - name: add-members
+        image: mongo:7
+        env:
+          - name: MONGO_PRIMARY_HOST
+            value: "mongo-1-0.mongo-1-svc.default.svc.cluster.local:27017"
+          - name: MONGO_ROOT_USER
+            value: "root"
+          - name: MONGO_ROOT_PASS
+            value: "rootpass"
+          - name: MEMBER0
+            value: "mongo-backup-0.mongo-backup-svc.default.svc.cluster.local:27017"
+          - name: MEMBER1
+            value: "mongo-backup-1.mongo-backup-svc.default.svc.cluster.local:27017"
+          - name: MEMBER2
+            value: "mongo-backup-2.mongo-backup-svc.default.svc.cluster.local:27017"
+        command: ["/bin/bash","-euo","pipefail","-c"]
+        args:
+        - |
+          echo "[job] Waiting for PRIMARY..."
+          until mongosh "mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASS}@${MONGO_PRIMARY_HOST}/admin" --quiet --eval 'db.hello().isWritablePrimary' | grep -q true; do
+            sleep 3
+          done
+          echo "[job] PRIMARY is up."
+
+          echo "[job] Waiting for backup members DNS..."
+          for H in "${MEMBER0}" "${MEMBER1}" "${MEMBER2}"; do
+            until getent hosts "${H%%:*}" >/dev/null 2>&1; do
+              echo "  - waiting DNS for ${H}..."
+              sleep 2
+            done
+          done
+
+          # Корректно прокидываем bash-переменные в JS
+          ADD_JS='
+            var m0 = "'"${MEMBER0}"'";
+            var m1 = "'"${MEMBER1}"'";
+            var m2 = "'"${MEMBER2}"'";
+
+            function ensureMember(host, cfg) {
+              var exists = cfg.members.some(function(m){ return m.host === host; });
+              if (exists) { print("[job] Member already present: " + host); return cfg; }
+              print("[job] Adding member: " + host);
+              var id = cfg.members.length;
+              cfg.members.push({_id: id, host: host});
+              return cfg;
+            }
+            function ensureMemberNonVoting(host, cfg) {
+              var exists = cfg.members.some(function(m){ return m.host === host; });
+              if (exists) { print("[job] Member already present (nv): " + host); return cfg; }
+              print("[job] Adding non-voting member: " + host);
+              var id = cfg.members.length;
+              cfg.members.push({_id: id, host: host, votes: 0, priority: 0});
+              return cfg;
+            }
+
+            var cfg = rs.conf();
+            cfg = ensureMember(m0, cfg);
+            cfg = ensureMember(m1, cfg);
+            cfg = ensureMemberNonVoting(m2, cfg);
+            rs.reconfig(cfg, {force:false});
+            printjson(rs.status().members.map(function(m){ return {host:m.name, stateStr:m.stateStr}; }));
+          '
+
+          echo "[job] Reconfiguring RS to add backups..."
+          mongosh "mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASS}@${MONGO_PRIMARY_HOST}/admin" --quiet --eval "${ADD_JS}"
+          echo "[job] Done."

@@ -1,0 +1,50 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: psql2-to-replica-sync
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: sync
+              image: postgres:16
+              env:
+                - name: SRC_HOST
+                  value: psql-2-svc
+                - name: SRC_DB
+                  value: psql2
+                - name: SRC_USER
+                  value: psql2
+                - name: SRC_PASS
+                  value: psql2
+                - name: DST_HOST
+                  value: psql-replica-svc
+                - name: DST_DB
+                  value: psql2_copy
+                - name: DST_USER
+                  value: psql-replica
+                - name: DST_PASS
+                  value: psql-replica
+              command:
+                - bash
+                - -lc
+                - |
+                  chmod +x /scripts/psql-sync.sh || true
+                  /scripts/psql-sync.sh
+              volumeMounts:
+                - name: psql-scripts
+                  mountPath: /scripts
+                  readOnly: true
+          volumes:
+            - name: psql-scripts
+              configMap:
+                name: psql-scripts
+                defaultMode: 0755

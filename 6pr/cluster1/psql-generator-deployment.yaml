@@ -1,0 +1,60 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: psql-generator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: psql-generator
+  template:
+    metadata:
+      labels:
+        app: psql-generator
+    spec:
+      containers:
+        - name: generator
+          image: postgres:16
+          command:
+            - bash
+            - -lc
+            - |
+              chmod +x /scripts/generator.sh || true
+              /scripts/generator.sh
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "500m"
+            limits:
+              memory: "256Mi"
+              cpu: "500m"
+          env:
+            - name: PSQL1_HOST
+              value: "psql-1-svc"
+            - name: PSQL1_DB
+              value: "psql1"
+            - name: PSQL1_USER
+              value: "psql1"
+            - name: PSQL1_PASS
+              value: "psql1"
+
+            - name: PSQL2_HOST
+              value: "psql-2-svc"
+            - name: PSQL2_DB
+              value: "psql2"
+            - name: PSQL2_USER
+              value: "psql2"
+            - name: PSQL2_PASS
+              value: "psql2"
+
+            - name: INTERVAL_SECONDS
+              value: "60"
+          volumeMounts:
+            - name: psql-scripts
+              mountPath: /scripts
+              readOnly: true
+      volumes:
+        - name: psql-scripts
+          configMap:
+            name: psql-scripts
+            defaultMode: 0755

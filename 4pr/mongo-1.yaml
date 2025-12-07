@@ -1,0 +1,147 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongo-1-svc
+  namespace: default
+spec:
+  ports:
+    - port: 27017
+      targetPort: 27017
+  clusterIP: None
+  selector:
+    app: mongo-1
+
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mongo-1
+  namespace: default
+spec:
+  serviceName: mongo-1-svc
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mongo-1
+  template:
+    metadata:
+      labels:
+        app: mongo-1
+    spec:
+      containers:
+        - name: mongo
+          image: mongo:7
+          ports:
+            - containerPort: 27017
+          command: ["mongod"]
+          args: ["--replSet","rs0","--bind_ip_all","--keyFile","/etc/mongo-keyfile/keyfile"]
+          env:
+            - name: MONGO_INITDB_ROOT_USERNAME
+              value: root
+            - name: MONGO_INITDB_ROOT_PASSWORD
+              value: rootpass
+          volumeMounts:
+            - name: mongo-1-storage
+              mountPath: /data/db
+            - name: mongo-init
+              mountPath: /docker-entrypoint-initdb.d/
+            - name: mongo-rs-init
+              mountPath: /opt/mongo-scripts/
+            - name: mongo-keyfile
+              mountPath: /etc/mongo-keyfile
+              readOnly: true
+          lifecycle:
+            postStart:
+              exec:
+                command: ["/bin/bash", "/opt/mongo-scripts/rs-init.sh"]
+
+      volumes:
+        - name: mongo-init
+          configMap:
+            name: mongo-1-init
+        - name: mongo-rs-init
+          configMap:
+            name: mongo-1-rs-init
+        - name: mongo-keyfile
+          secret:
+            secretName: mongo-keyfile
+            defaultMode: 0400
+
+  volumeClaimTemplates:
+    - metadata:
+        name: mongo-1-storage
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mongo-1-init
+  namespace: default
+data:
+  init.js: |
+    db = db.getSiblingDB("admin");
+    db.createUser({
+      user: "user1",
+      pwd: "user1",
+      roles: [ { role: "readWrite", db: "db1" } ]
+    });
+
+    db = db.getSiblingDB("db1");
+    db.data.insertMany([
+      { name: "test0", value: Math.random() },
+      { name: "test1", value: Math.random() }
+    ]);
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mongo-1-rs-init
+  namespace: default
+data:
+  rs-init.sh: |
+    #!/usr/bin/env bash
+    set -uo pipefail
+
+    log(){ echo "[rs-init] $*"; }
+
+    PRIMARY_FQDN="mongo-1-0.mongo-1-svc.default.svc.cluster.local:27017"
+
+    until mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok' >/dev/null 2>&1; do
+      log "waiting for mongod..."
+      sleep 2
+    done
+
+    if mongosh --quiet --eval '!!db.hello().setName' >/dev/null 2>&1; then
+      log "replica set already configured ($(mongosh --quiet --eval 'db.hello().setName')) — skip init"
+      exit 0
+    fi
+
+    #    Если auth уже включён и команда не пройдёт — просто пропускаем (важно: не фейлимся).
+    log "attempt rs.initiate() single-node on ${PRIMARY_FQDN}..."
+    mongosh --quiet --eval "
+      try {
+        rs.initiate({
+          _id: 'rs0',
+          members: [ { _id: 0, host: '${PRIMARY_FQDN}' } ]
+        });
+        print('initiated');
+      } catch (e) { print(e); }
+    " >/dev/null 2>&1 || true
+
+    mongosh --quiet --eval "
+      try {
+        cfg = rs.conf();
+        cfg.members[0].priority = 10;
+        rs.reconfig(cfg);
+      } catch (e) { print(e); }
+    " >/dev/null 2>&1 || true
+
+
+    log "done"
+    exit 0
+

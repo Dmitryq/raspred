@@ -1,0 +1,40 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - mongo-1.yaml
+  - mongo-2.yaml
+  - mongo-backup.yaml
+  - mongo-add-backups-job.yaml
+  - mongo-producer.yaml
+  - filebeat.yaml
+
+configMapGenerator:
+  - name: mongo-1-init
+    files:
+      - scripts/mongo-1-init.js
+  - name: mongo-2-init
+    files:
+      - scripts/mongo-2-init.js
+  - name: mongo-1-rs-init
+    files:
+      - scripts/rs-init.sh
+  - name: mongo-job-scripts
+    files:
+      - scripts/mongo-add-backups.sh
+  - name: mongo-producer
+    files:
+      - scripts/mongo-producer.py
+  - name: filebeat-conf
+    files:
+      - configs/filebeat.yml
+
+
+secretGenerator:
+- name: mongo-keyfile
+  files:
+  - secrets/keyfile
+
+generatorOptions:
+  disableNameSuffixHash: true
+
