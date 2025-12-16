@@ -1,0 +1,39 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: mongo-add-backups
+spec:
+  backoffLimit: 8
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+      - name: add-members
+        image: mongo:7
+        env:
+          - name: MONGO_PRIMARY_HOST
+            value: "mongo-1-svc:27017"
+          - name: MONGO_ROOT_USER
+            value: "root"
+          - name: MONGO_ROOT_PASS
+            value: "rootpass"
+          - name: BACKUP_STS
+            value: "mongo-backup"
+          - name: BACKUP_SVC
+            value: "mongo-backup-svc"
+          - name: BACKUP_COUNT
+            value: "4"
+        command: ["/bin/bash","-lc"]
+        args:
+          - |
+            chmod +x /scripts/mongo-add-backups.sh || true
+            /scripts/mongo-add-backups.sh
+        volumeMounts:
+          - name: mongo-job-scripts
+            mountPath: /scripts
+            readOnly: true
+      volumes:
+        - name: mongo-job-scripts
+          configMap:
+            name: mongo-job-scripts
+            defaultMode: 0755

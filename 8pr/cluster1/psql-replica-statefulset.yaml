@@ -1,0 +1,90 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: psql-replica
+spec:
+  serviceName: psql-replica-headless
+  replicas: 3
+  selector:
+    matchLabels:
+      app: psql-replica
+  template:
+    metadata:
+      labels:
+        app: psql-replica
+    spec:
+      containers:
+        - name: psql
+          image: postgres:16
+          ports:
+            - containerPort: 5432
+          resources:
+            requests:
+              memory: "500Mi"
+              cpu: "500m"
+            limits:
+              memory: "500Mi"
+              cpu: "500m"
+          env:
+            - name: POSTGRES_DB
+              value: psql2_copy
+            - name: POSTGRES_USER
+              value: psql-replica
+            - name: POSTGRES_PASSWORD
+              value: psql-replica
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: psql-scripts
+              mountPath: /scripts
+              readOnly: true
+          lifecycle:
+            postStart:
+              exec:
+                command:
+                  - bash
+                  - -lc
+                  - |
+                    chmod +x /scripts/psql-replica-init.sh || true
+                    /scripts/psql-replica-init.sh
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: psql-replica-pv
+        - name: psql-scripts
+          configMap:
+            name: psql-scripts
+            defaultMode: 0755
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi
+--- #headless for replica jobs
+apiVersion: v1
+kind: Service
+metadata:
+  name: psql-replica-headless
+spec:
+  clusterIP: None
+  selector:
+    app: psql-replica
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: psql-replica-svc
+spec:
+  type: ClusterIP
+  selector:
+    app: psql-replica
+  ports:
+    - port: 5432
+      targetPort: 5432
+

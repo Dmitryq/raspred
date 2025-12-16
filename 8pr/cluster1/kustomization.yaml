@@ -1,0 +1,26 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - psql-1-statefulset.yaml
+  - psql-2-statefulset.yaml
+  - psql-replica-statefulset.yaml
+  - psql-cron-sync.yaml
+  - psql-generator-deployment.yaml
+  # - filebeat.yaml
+
+
+configMapGenerator:
+  - name: psql-scripts
+    files:
+      - scripts/psql-1-init.sh
+      - scripts/psql-2-init.sh
+      - scripts/psql-replica-init.sh
+      - scripts/psql-sync.sh
+      - scripts/generator.sh
+  - name: filebeat-conf
+    files:
+      - configs/filebeat.yml
+
+generatorOptions:
+  disableNameSuffixHash: true

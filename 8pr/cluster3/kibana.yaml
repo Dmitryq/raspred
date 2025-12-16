@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kibana
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kibana
+  template:
+    metadata:
+      labels:
+        app: kibana
+    spec:
+      nodeName: cluster3-m02
+      volumes:
+      - name: elastic-ca  
+        secret:
+          secretName: es-cert
+      containers:
+      - name: kibana
+        image: kibana:9.2.1
+        resources:
+          requests:
+            memory: "1Gi"
+            cpu: "500m"
+          limits:
+            memory: "1Gi"
+            cpu: "1"
+        ports:
+          - containerPort: 5601
+            name: web
+        env: 
+          - name: ELASTICSEARCH_HOSTS
+            value: '["https://elastic:9200"]'
+          - name: ELASTICSEARCH_SSL_CERTIFICATEAUTHORITIES
+            value: "/usr/share/kibana/config/certs/tls.crt"
+          - name: ELASTICSEARCH_SERVICEACCOUNTTOKEN
+            valueFrom:
+              secretKeyRef:
+                name: kibana-es-token
+                key: ELASTICSEARCH_SERVICEACCOUNTTOKEN
+          - name: XPACK_SECURITY_ENCRYPTIONKEY
+            valueFrom:
+              secretKeyRef:
+                name: kibana-keys
+                key: XPACK_SECURITY_ENCRYPTIONKEY
+          - name: XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY
+            valueFrom:
+              secretKeyRef:
+                name: kibana-keys
+                key: XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY
+          - name: XPACK_REPORTING_ENCRYPTIONKEY
+            valueFrom:
+              secretKeyRef:
+                name: kibana-keys
+                key: XPACK_REPORTING_ENCRYPTIONKEY
+        volumeMounts:
+          - name: elastic-ca
+            mountPath: /usr/share/kibana/config/certs
+            readOnly: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kibana
+spec: 
+  type: NodePort
+  selector:
+    app: kibana
+  ports:
+  - name: web-svc
+    protocol: TCP
+    port: 5601
+    targetPort: web
+

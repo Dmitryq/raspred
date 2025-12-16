@@ -1,0 +1,16 @@
+filebeat.autodiscover:
+  providers:
+    - type: kubernetes
+      node: ${NODE_NAME}
+      hints.enabled: true
+      hints.default_config:
+        type: filestream
+        id: container-${data.kubernetes.container.id}
+        prospector.scanner.symlinks: true
+        parsers:
+          - container: ~
+        paths:
+          - /var/log/containers/*-${data.kubernetes.container.id}.log
+
+output.logstash:
+  hosts: ["logstash:5044"]
